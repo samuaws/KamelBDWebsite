@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kamel's Birthday</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            background-color: #000;
+        }
+
+        #container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            z-index: 100;
+            transition: opacity 0.5s ease;
+        }
+
+        .message {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff00ff;
+            font-size: 48px;
+            font-weight: bold;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 1s ease, transform 1s ease;
+            z-index: 10;
+            text-shadow: 0 0 10px rgba(255, 0, 255, 0.8), 0 0 20px rgba(255, 255, 0, 0.8);
+        }
+
+        .message.visible {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1.2);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: translate(-50%, -50%) scale(1.2); }
+            50% { transform: translate(-50%, -50%) scale(1.3); }
+            100% { transform: translate(-50%, -50%) scale(1.2); }
+        }
+
+        .confetti {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background-color: #f00;
+            opacity: 0.8;
+            z-index: 5;
+        }
+
+        #audio-controls {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background-color: rgba(0, 0, 0, 0.5);
+            padding: 10px;
+            border-radius: 5px;
+        }
+
+        #audio-controls button {
+            background-color: #ff00ff;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        #audio-controls button:hover {
+            background-color: #cc00cc;
+        }
+
+        #volume-slider {
+            width: 100px;
+        }
+    </style>
+</head>
+<body>
+    <div id="container"></div>
+    <div id="loading">Loading...</div>
+    
+    <div id="audio-controls">
+        <button id="play-pause">Play Music</button>
+        <input type="range" id="volume-slider" min="0" max="1" step="0.1" value="0.5">
+    </div>
+
+    <audio id="background-music" loop autoplay>
+        <source src="./TokyoDrift.mp3" type="audio/mpeg">
+        Your browser does not support the audio element.
+    </audio>
+    
+    <!-- Import Three.js from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    
+    <script>
+        // Global variables
+        let scene, camera, renderer, car;
+        let isAnimationComplete = false;
+        let messageElement;
+        let confettiParticles = [];
+        const confettiColors = [
+            0xff0000, 0x00ff00, 0x0000ff, 0xffff00, 
+            0xff00ff, 0x00ffff, 0xffa500, 0xff1493
+        ];
+        const backgroundMusic = document.getElementById('background-music');
+        const playPauseButton = document.getElementById('play-pause');
+        const volumeSlider = document.getElementById('volume-slider');
+
+        // Audio controls
+        playPauseButton.addEventListener('click', () => {
+            if (backgroundMusic.paused) {
+                backgroundMusic.play();
+                playPauseButton.textContent = 'Pause Music';
+            } else {
+                backgroundMusic.pause();
+                playPauseButton.textContent = 'Play Music';
+            }
+        });
+
+        volumeSlider.addEventListener('input', () => {
+            backgroundMusic.volume = volumeSlider.value;
+        });
+
+        // Initialize the scene
+        function init() {
+            // Create scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000033); // Dark blue background
+            
+            // Create camera
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 5, 10);
+            camera.lookAt(0, 0, 0);
+            
+            // Create renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            document.getElementById('container').appendChild(renderer.domElement);
+            
+            // Add lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+            directionalLight.position.set(5, 10, 7);
+            directionalLight.castShadow = true;
+            scene.add(directionalLight);
+
+            // Add colorful point lights
+            addColorfulLights();
+            
+            // Add ground plane
+            const groundGeometry = new THREE.PlaneGeometry(50, 50);
+            const groundMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x333333,
+                roughness: 0.8,
+                metalness: 0.2
+            });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // Add birthday decorations
+            addBirthdayDecorations();
+            
+            // Create a simple car model
+            createSimpleCar();
+            
+            // Create message element
+            createMessageElement();
+            
+            // Try to play music automatically when the page loads
+            backgroundMusic.play().catch(e => console.log('Auto-play prevented by browser:', e));
+            playPauseButton.textContent = 'Pause Music';
+            
+            // Handle window resize
+            window.addEventListener('resize', onWindowResize);
+            
+            // Start animation loop
+            animate();
+            
+            // Hide loading indicator after everything is set up
+            document.getElementById('loading').style.opacity = 0;
+        }
+
+        // Add colorful point lights
+        function addColorfulLights() {
+            const colors = [0xff0000, 0x00ff00, 0x0000ff, 0xffff00, 0xff00ff];
+            const positions = [
+                { x: -5, y: 5, z: 5 },
+                { x: 5, y: 5, z: 5 },
+                { x: -5, y: 5, z: -5 },
+                { x: 5, y: 5, z: -5 },
+                { x: 0, y: 8, z: 0 }
+            ];
+
+            for (let i = 0; i < colors.length; i++) {
+                const light = new THREE.PointLight(colors[i], 0.5, 10);
+                light.position.set(positions[i].x, positions[i].y, positions[i].z);
+                scene.add(light);
+            }
+        }
+
+        // Add birthday decorations
+        function addBirthdayDecorations() {
+            // Add some floating balloons
+            for (let i = 0; i < 20; i++) {
+                const balloonGeometry = new THREE.SphereGeometry(0.3, 16, 16);
+                const balloonMaterial = new THREE.MeshStandardMaterial({ 
+                    color: confettiColors[Math.floor(Math.random() * confettiColors.length)],
+                    roughness: 0.2,
+                    metalness: 0.8
+                });
+                const balloon = new THREE.Mesh(balloonGeometry, balloonMaterial);
+                
+                // Random positions around the scene
+                balloon.position.x = Math.random() * 40 - 20;
+                balloon.position.y = Math.random() * 5 + 5;
+                balloon.position.z = Math.random() * 40 - 20;
+                
+                scene.add(balloon);
+            }
+        }
+
+        // Create a simple car model
+        function createSimpleCar() {
+            // Car body
+            const carGroup = new THREE.Group();
+            
+            const bodyGeometry = new THREE.BoxGeometry(2, 0.6, 4);
+            const bodyMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0xff0000,
+                roughness: 0.2,
+                metalness: 0.8
+            });
+            const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+            body.position.y = 0.6;
+            body.castShadow = true;
+            carGroup.add(body);
+            
+            // Car cabin
+            const cabinGeometry = new THREE.BoxGeometry(1.5, 0.5, 2);
+            const cabinMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x333333,
+                roughness: 0.1,
+                metalness: 0.9
+            });
+            const cabin = new THREE.Mesh(cabinGeometry, cabinMaterial);
+            cabin.position.y = 1.15;
+            cabin.position.z = -0.2;
+            cabin.castShadow = true;
+            carGroup.add(cabin);
+            
+            // Wheels
+            const wheelGeometry = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16);
+            const wheelMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x333333,
+                roughness: 0.5,
+                metalness: 0.5
+            });
+            
+            const wheelPositions = [
+                { x: -1, y: 0.4, z: -1.3 },
+                { x: 1, y: 0.4, z: -1.3 },
+                { x: -1, y: 0.4, z: 1.3 },
+                { x: 1, y: 0.4, z: 1.3 }
+            ];
+            
+            wheelPositions.forEach(pos => {
+                const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(pos.x, pos.y, pos.z);
+                wheel.castShadow = true;
+                carGroup.add(wheel);
+            });
+
+            // Add headlights
+            const headlightGeometry = new THREE.SphereGeometry(0.2, 16, 16);
+            const headlightMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0xffffcc,
+                emissive: 0xffffcc,
+                emissiveIntensity: 1
+            });
+
+            const headlightPositions = [
+                { x: -0.8, y: 0.6, z: 2 },
+                { x: 0.8, y: 0.6, z: 2 }
+            ];
+
+            headlightPositions.forEach(pos => {
+                const headlight = new THREE.Mesh(headlightGeometry, headlightMaterial);
+                headlight.position.set(pos.x, pos.y, pos.z);
+                carGroup.add(headlight);
+
+                // Add headlight glow
+                const light = new THREE.PointLight(0xffffcc, 1, 3);
+                light.position.set(pos.x, pos.y, pos.z + 0.2);
+                carGroup.add(light);
+            });
+            
+            // Position the car off-screen initially
+            carGroup.position.set(-20, 0, 0);
+            carGroup.rotation.y = Math.PI / 4; // Initial rotation for drifting effect
+            
+            scene.add(carGroup);
+            car = carGroup;
+            console.log('Car created:', car);
+        }
+
+        // Create the birthday message element
+        function createMessageElement() {
+            messageElement = document.createElement('div');
+            messageElement.className = 'message';
+            messageElement.innerHTML = '🎉 Happy Birthday Kamel! 🎉<br>joidiversi Kamatcho';
+            document.body.appendChild(messageElement);
+            console.log('Message element created:', messageElement);
+        }
+
+        // Create confetti
+        function createConfetti() {
+            for (let i = 0; i < 100; i++) {
+                const confetti = document.createElement('div');
+                confetti.className = 'confetti';
+                confetti.style.backgroundColor = `#${Math.floor(Math.random()*16777215).toString(16)}`;
+                confetti.style.left = `${Math.random() * 100}%`;
+                confetti.style.top = `-10px`;
+                confetti.style.width = `${Math.random() * 10 + 5}px`;
+                confetti.style.height = `${Math.random() * 10 + 5}px`;
+                confetti.style.transform = `rotate(${Math.random() * 360}deg)`;
+                document.body.appendChild(confetti);
+                
+                // Store confetti properties for animation
+                confettiParticles.push({
+                    element: confetti,
+                    x: parseFloat(confetti.style.left),
+                    y: parseFloat(confetti.style.top),
+                    speedX: Math.random() * 2 - 1,
+                    speedY: Math.random() * 5 + 2,
+                    rotation: Math.random() * 10 - 5
+                });
+            }
+        }
+
+        // Animate confetti
+        function animateConfetti() {
+            for (let i = 0; i < confettiParticles.length; i++) {
+                const confetti = confettiParticles[i];
+                
+                // Update position
+                confetti.y += confetti.speedY;
+                confetti.x += confetti.speedX;
+                
+                // Update rotation
+                const currentRotation = parseFloat(confetti.element.style.transform.replace(/[^\d.]/g, '')) || 0;
+                confetti.element.style.transform = `rotate(${currentRotation + confetti.rotation}deg)`;
+                
+                // Apply new position
+                confetti.element.style.top = `${confetti.y}px`;
+                confetti.element.style.left = `${confetti.x}%`;
+                
+                // Remove if out of screen
+                if (confetti.y > window.innerHeight) {
+                    document.body.removeChild(confetti.element);
+                    confettiParticles.splice(i, 1);
+                    i--;
+                    
+                    // Add new confetti to maintain the effect
+                    if (isAnimationComplete) {
+                        const newConfetti = document.createElement('div');
+                        newConfetti.className = 'confetti';
+                        newConfetti.style.backgroundColor = `#${Math.floor(Math.random()*16777215).toString(16)}`;
+                        newConfetti.style.left = `${Math.random() * 100}%`;
+                        newConfetti.style.top = `-10px`;
+                        newConfetti.style.width = `${Math.random() * 10 + 5}px`;
+                        newConfetti.style.height = `${Math.random() * 10 + 5}px`;
+                        newConfetti.style.transform = `rotate(${Math.random() * 360}deg)`;
+                        document.body.appendChild(newConfetti);
+                        
+                        confettiParticles.push({
+                            element: newConfetti,
+                            x: parseFloat(newConfetti.style.left),
+                            y: parseFloat(newConfetti.style.top),
+                            speedX: Math.random() * 2 - 1,
+                            speedY: Math.random() * 5 + 2,
+                            rotation: Math.random() * 10 - 5
+                        });
+                    }
+                }
+            }
+        }
+
+        // Handle window resize
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Animation loop
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // Animate car drifting if not complete
+            if (car && !isAnimationComplete) {
+                animateCarDrift();
+            } else if (!car) {
+                console.error('Car is not defined in animate function');
+            }
+            
+            // Animate confetti
+            if (confettiParticles.length > 0) {
+                animateConfetti();
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        // Car drifting animation
+        function animateCarDrift() {
+            // Current car position
+            const currentX = car.position.x;
+            
+            if (currentX < 0) {
+                // Move car from left to center with acceleration
+                const speed = 0.1; // Constant speed for simplicity
+                car.position.x += speed;
+                
+                // Add some vertical bounce
+                car.position.y = 0.1 * Math.sin(currentX * 0.5) + 0.1;
+                
+                // Adjust car rotation for drifting effect
+                if (currentX < -10) {
+                    // Initial approach
+                    car.rotation.y = Math.PI / 4;
+                } else if (currentX < -5) {
+                    // Start drifting
+                    car.rotation.y = Math.PI / 4 - (Math.PI / 4) * ((currentX + 10) / 5);
+                } else {
+                    // Final drift to center
+                    car.rotation.y = -Math.PI / 12 * ((currentX + 5) / 5);
+                }
+            } else {
+                // Car has reached center, show message
+                if (!isAnimationComplete) {
+                    isAnimationComplete = true;
+                    showBirthdayMessage();
+                    createConfetti();
+                    console.log('Animation complete, showing message');
+                    
+                    // Play music when animation completes
+                    backgroundMusic.play().catch(e => console.log('Auto-play prevented by browser:', e));
+                    playPauseButton.textContent = 'Pause Music';
+                }
+            }
+        }
+
+        // Show birthday message animation
+        function showBirthdayMessage() {
+            setTimeout(() => {
+                messageElement.classList.add('visible');
+            }, 1000);
+        }
+
+        // Start the application
+        console.log('Starting application...');
+        window.addEventListener('DOMContentLoaded', init);
+        
+        // Add click event to document to enable audio on user interaction
+        document.addEventListener('click', function() {
+            if (backgroundMusic.paused) {
+                backgroundMusic.play().catch(e => console.log('Could not play audio:', e));
+                playPauseButton.textContent = 'Pause Music';
+            }
+        }, { once: true });
+    </script>
+</body>
+</html>
